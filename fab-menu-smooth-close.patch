@@ -1,0 +1,121 @@
+diff --git a/app/src/main/java/dev/supergooey/materialglass/components/GlassFabMenu.kt b/app/src/main/java/dev/supergooey/materialglass/components/GlassFabMenu.kt
+index eb6e9d6..cb39f50 100644
+--- a/app/src/main/java/dev/supergooey/materialglass/components/GlassFabMenu.kt
++++ b/app/src/main/java/dev/supergooey/materialglass/components/GlassFabMenu.kt
+@@ -138,6 +138,13 @@ object GlassFabMenuDefaults {
+      */
+     val TravelMergeRadius = 60.dp
+ 
++    /**
++     * The share of [TravelMergeRadius] used while closing. Every item ends up
++     * on the same spot, and each overlapping shape adds to the union, so the
++     * full radius balloons the menu far past its pieces.
++     */
++    const val CloseMergeScale = 0.4f
++
+     /**
+      * The fraction of an item's collapse spent sliding before it starts to
+      * shrink, so it's still full-size when it blobs into the close button.
+@@ -432,8 +439,12 @@ fun GlassScope.GlassFabMenu(
+         }
+     }
+ 
++    // Eased, so a re-tap mid-flight doesn't pop the shapes.
++    val mergeScale by animateFloatAsState(if (expanded) 1f else GlassFabMenuDefaults.CloseMergeScale)
++    val itemMergeRadius = travelMergeRadius * mergeScale
++
+     val scope = remember(
+-        this, group, state, expanded, colors, appearance, tintAlpha, travelMergeRadius,
++        this, group, state, expanded, colors, appearance, tintAlpha, itemMergeRadius,
+     ) {
+         GlassFabMenuScope(
+             glassScope = this,
+@@ -444,7 +455,7 @@ fun GlassScope.GlassFabMenu(
+             colors = colors,
+             appearance = appearance,
+             tintAlpha = tintAlpha,
+-            travelMergeRadius = travelMergeRadius,
++            travelMergeRadius = itemMergeRadius,
+         )
+     }
+ 
+diff --git a/app/src/main/java/dev/supergooey/materialglass/glass/GlassShader.kt b/app/src/main/java/dev/supergooey/materialglass/glass/GlassShader.kt
+index 7148f90..45c018a 100644
+--- a/app/src/main/java/dev/supergooey/materialglass/glass/GlassShader.kt
++++ b/app/src/main/java/dev/supergooey/materialglass/glass/GlassShader.kt
+@@ -74,23 +74,24 @@ internal val GlassShaderSource = """
+     }
+ 
+     // Merged distance field across every active shape. Each shape joins the
+-    // union with the larger of its own merge radius and that of the shape
+-    // nearest this point so far, i.e. the neighbor it's being joined to, so a
+-    // pair blobs within whichever of the two reaches further. One shape with
+-    // a big radius bridges to its neighbors while theirs stay crisp elsewhere.
++    // union with the larger of its own merge radius and that of the surface
++    // it's being joined to, so a pair blobs within whichever of the two
++    // reaches further. The surface's radius is blended with the same weight as
++    // its distance: switching it to the nearest shape's in one step put
++    // notches in the outline.
+     float sceneSDF(float2 point) {
+         float d = -1.0e5;
+-        float nearest = -1.0e5;
+-        float nearestMerge = 0.0;
++        float surfaceMerge = 0.0;
+         for (int i = 0; i < MAX_GLASS; i++) {
+             if (i >= count) break;
+             float di = sdRoundedRect(point - centers[i], halfSizes[i], cornerRadii[i]);
+             float merge = mergeRadii[i];
+-            d = smoothUnion(d, di, max(merge, nearestMerge));
+-            if (di > nearest) {
+-                nearest = di;
+-                nearestMerge = merge;
+-            }
++            float k = max(merge, surfaceMerge);
++            float h = k <= 0.0
++                ? (d > di ? 1.0 : 0.0)
++                : clamp(0.5 + 0.5 * (d - di) / k, 0.0, 1.0);
++            d = smoothUnion(d, di, k);
++            surfaceMerge = mix(merge, surfaceMerge, h);
+         }
+         return d;
+     }
+@@ -101,23 +102,19 @@ internal val GlassShaderSource = """
+     // smoothly mixed where they merge.
+     float sceneSDFTint(float2 point, out float4 tint) {
+         float d = -1.0e5;
+-        float nearest = -1.0e5;
+-        float nearestMerge = 0.0;
++        float surfaceMerge = 0.0;
+         tint = float4(0.0);
+         for (int i = 0; i < MAX_GLASS; i++) {
+             if (i >= count) break;
+             float di = sdRoundedRect(point - centers[i], halfSizes[i], cornerRadii[i]);
+             float merge = mergeRadii[i];
+-            float k = max(merge, nearestMerge);
++            float k = max(merge, surfaceMerge);
+             float h = k <= 0.0
+                 ? (d > di ? 1.0 : 0.0)
+                 : clamp(0.5 + 0.5 * (d - di) / k, 0.0, 1.0);
+             tint = mix(tints[i], tint, h);
+             d = smoothUnion(d, di, k);
+-            if (di > nearest) {
+-                nearest = di;
+-                nearestMerge = merge;
+-            }
++            surfaceMerge = mix(merge, surfaceMerge, h);
+         }
+         return d;
+     }
+diff --git a/docs/motion.md b/docs/motion.md
+index dd9a0a0..bd74eac 100644
+--- a/docs/motion.md
++++ b/docs/motion.md
+@@ -204,7 +204,7 @@ lambdas, not as values read in composition.
+ | Shrink delay | 35% of the collapse |
+ | Widen delay | 60% of the expand |
+ | Content fade | First 20% of the collapse, last 20% of the expand |
+-| Travel merge | 60dp × 4t(1 − t); the only merge |
++| Travel merge | 60dp × 4t(1 − t); the only merge. FAB menu closing: 40% of it |
+ | Press-and-release threshold | 0.75 |
+ | Tint and content color | Default effects spring |
+ | Icon swap | Crossfade on the fast effects spring |
