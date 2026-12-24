@@ -4,10 +4,14 @@ on:
     inputs:
       patch_file:
         description: Patch file name in the repo root
+        type: string
         required: true
+        default: "fab-menu-smooth-close.patch"
       commit_message:
         description: Commit message
+        type: string
         required: true
+        default: "Smooth the FAB menu's closing merge"
 permissions:
   contents: write
 jobs:
