@@ -74,23 +74,24 @@ internal val GlassShaderSource = """
     }
 
     // Merged distance field across every active shape. Each shape joins the
-    // union with the larger of its own merge radius and that of the shape
-    // nearest this point so far, i.e. the neighbor it's being joined to, so a
-    // pair blobs within whichever of the two reaches further. One shape with
-    // a big radius bridges to its neighbors while theirs stay crisp elsewhere.
+    // union with the larger of its own merge radius and that of the surface
+    // it's being joined to, so a pair blobs within whichever of the two
+    // reaches further. The surface's radius is blended with the same weight as
+    // its distance: switching it to the nearest shape's in one step put
+    // notches in the outline.
     float sceneSDF(float2 point) {
         float d = -1.0e5;
-        float nearest = -1.0e5;
-        float nearestMerge = 0.0;
+        float surfaceMerge = 0.0;
         for (int i = 0; i < MAX_GLASS; i++) {
             if (i >= count) break;
             float di = sdRoundedRect(point - centers[i], halfSizes[i], cornerRadii[i]);
             float merge = mergeRadii[i];
-            d = smoothUnion(d, di, max(merge, nearestMerge));
-            if (di > nearest) {
-                nearest = di;
-                nearestMerge = merge;
-            }
+            float k = max(merge, surfaceMerge);
+            float h = k <= 0.0
+                ? (d > di ? 1.0 : 0.0)
+                : clamp(0.5 + 0.5 * (d - di) / k, 0.0, 1.0);
+            d = smoothUnion(d, di, k);
+            surfaceMerge = mix(merge, surfaceMerge, h);
         }
         return d;
     }
@@ -101,23 +102,19 @@ internal val GlassShaderSource = """
     // smoothly mixed where they merge.
     float sceneSDFTint(float2 point, out float4 tint) {
         float d = -1.0e5;
-        float nearest = -1.0e5;
-        float nearestMerge = 0.0;
+        float surfaceMerge = 0.0;
         tint = float4(0.0);
         for (int i = 0; i < MAX_GLASS; i++) {
             if (i >= count) break;
             float di = sdRoundedRect(point - centers[i], halfSizes[i], cornerRadii[i]);
             float merge = mergeRadii[i];
-            float k = max(merge, nearestMerge);
+            float k = max(merge, surfaceMerge);
             float h = k <= 0.0
                 ? (d > di ? 1.0 : 0.0)
                 : clamp(0.5 + 0.5 * (d - di) / k, 0.0, 1.0);
             tint = mix(tints[i], tint, h);
             d = smoothUnion(d, di, k);
-            if (di > nearest) {
-                nearest = di;
-                nearestMerge = merge;
-            }
+            surfaceMerge = mix(merge, surfaceMerge, h);
         }
         return d;
     }

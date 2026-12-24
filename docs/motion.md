@@ -204,7 +204,7 @@ lambdas, not as values read in composition.
 | Shrink delay | 35% of the collapse |
 | Widen delay | 60% of the expand |
 | Content fade | First 20% of the collapse, last 20% of the expand |
-| Travel merge | 60dp × 4t(1 − t); the only merge |
+| Travel merge | 60dp × 4t(1 − t); the only merge. FAB menu closing: 40% of it |
 | Press-and-release threshold | 0.75 |
 | Tint and content color | Default effects spring |
 | Icon swap | Crossfade on the fast effects spring |

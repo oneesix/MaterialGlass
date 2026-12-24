@@ -139,6 +139,13 @@ object GlassFabMenuDefaults {
     val TravelMergeRadius = 60.dp
 
     /**
+     * The share of [TravelMergeRadius] used while closing. Every item ends up
+     * on the same spot, and each overlapping shape adds to the union, so the
+     * full radius balloons the menu far past its pieces.
+     */
+    const val CloseMergeScale = 0.4f
+
+    /**
      * The fraction of an item's collapse spent sliding before it starts to
      * shrink, so it's still full-size when it blobs into the close button.
      * Opening, the same remap means it's full-size by 65% of the way out.
@@ -432,8 +439,12 @@ fun GlassScope.GlassFabMenu(
         }
     }
 
+    // Eased, so a re-tap mid-flight doesn't pop the shapes.
+    val mergeScale by animateFloatAsState(if (expanded) 1f else GlassFabMenuDefaults.CloseMergeScale)
+    val itemMergeRadius = travelMergeRadius * mergeScale
+
     val scope = remember(
-        this, group, state, expanded, colors, appearance, tintAlpha, travelMergeRadius,
+        this, group, state, expanded, colors, appearance, tintAlpha, itemMergeRadius,
     ) {
         GlassFabMenuScope(
             glassScope = this,
@@ -444,7 +455,7 @@ fun GlassScope.GlassFabMenu(
             colors = colors,
             appearance = appearance,
             tintAlpha = tintAlpha,
-            travelMergeRadius = travelMergeRadius,
+            travelMergeRadius = itemMergeRadius,
         )
     }
 
